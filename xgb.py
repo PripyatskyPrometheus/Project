@@ -133,7 +133,7 @@ def run_experiment(train_df, val_df, test_df, feature_cols, name, logger):
     test_p, test_r, test_f1, test_auroc, test_auprc = calculate_metrics(test_df['has_anomaly'].values, test_probs)
     logger.info(f"TEST (дни): P={test_p:.4f} R={test_r:.4f} F1={test_f1:.4f} AUROC={test_auroc:.4f} AUPRC={test_auprc:.4f}")
 
-    # ИСПРАВЛЕННЫЙ ISOTONIC: калибруем колонку той же таблицы
+    # ISOTONIC
     val_df = val_df.copy(); test_df = test_df.copy()
     val_df['prob'] = val_probs; test_df['prob'] = test_probs
     iso = IsotonicRegression(out_of_bounds='clip')

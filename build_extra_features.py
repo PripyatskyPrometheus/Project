@@ -29,14 +29,11 @@ def process_logon(path):
     is_logon = (act == 'logon').astype(np.int32)
     is_logoff = (act == 'logoff').astype(np.int32)
 
-    # pc_count — только уникальные ПК при Logon
+    # pc_count - только уникальные ПК при Logon
     logon_rows = df[is_logon == 1]
     pc_per_day = logon_rows.groupby(['user', 'day'])['pc'].nunique().rename('pc_count').reset_index()
 
-    agg = df.groupby(['user', 'day'], as_index=False).agg(
-        logon=('is_night', 'size'),  # временно, заменим ниже
-        logon_night=('is_night', 'sum'),
-    )
+    agg = df.groupby(['user', 'day'], as_index=False).agg(logon=('is_night', 'size'), logon_night=('is_night', 'sum'))
     agg['logon'] = df.groupby(['user', 'day']).size().values
     agg['logoff'] = df.assign(v=is_logoff).groupby(['user', 'day'])['v'].sum().values
     agg = agg.merge(pc_per_day, on=['user', 'day'], how='left').fillna({'pc_count': 0})
@@ -53,10 +50,7 @@ def process_device(path):
     is_connect = (df['activity'].astype(str).str.strip().str.lower() == 'connect').astype(np.int32)
     df['is_connect'] = is_connect
     df['usb_night'] = is_connect * df['is_night']
-    agg = df.groupby(['user', 'day'], as_index=False).agg(
-        usb=('is_connect', 'sum'),
-        usb_night=('usb_night', 'sum'),
-    )
+    agg = df.groupby(['user', 'day'], as_index=False).agg( usb=('is_connect', 'sum'), usb_night=('usb_night', 'sum'))
     print(f"   {time.time()-t0:.1f} сек, строк: {len(agg)}")
     return agg
 
@@ -66,10 +60,7 @@ def process_file(path):
     t0 = time.time()
     df = pd.read_csv(path, usecols=['user', 'date', 'filename'])
     df['day'], df['is_night'] = parse_day_hour(df['date'])
-    agg = df.groupby(['user', 'day'], as_index=False).agg(
-        files=('filename', 'size'),
-        files_night=('is_night', 'sum'),
-    )
+    agg = df.groupby(['user', 'day'], as_index=False).agg(files=('filename', 'size'), files_night=('is_night', 'sum'))
     print(f"   {time.time()-t0:.1f} сек, строк: {len(agg)}")
     return agg
 
@@ -121,28 +112,23 @@ def process_http(path, chunksize=1_000_000):
         is_night = ((hour < 7) | (hour >= 22)).astype(np.int32)
         url_lower = chunk['url'].astype(str).str.lower()
         is_risk = url_lower.str.contains(RISK_PATTERN, regex=True, na=False).astype(np.int32)
-        domains = (url_lower.str.replace(r'^https?://', '', regex=True)
-                   .str.split('/', n=1).str[0].str.split(':', n=1).str[0])
-        tmp = pd.DataFrame({'user': chunk['user'].values, 'day': day.values,
-                            'domain': domains.values, 'is_night': is_night.values,
-                            'is_risk': is_risk.values})
-        agg_parts.append(tmp.groupby(['user', 'day'], as_index=False).agg(
-            http=('is_night', 'size'), http_night=('is_night', 'sum'),
-            n_http_risk=('is_risk', 'sum')))
+        domains = (url_lower.str.replace(r'^https?://', '', regex=True).str.split('/', n=1).str[0].str.split(':', n=1).str[0])
+        tmp = pd.DataFrame({'user': chunk['user'].values, 'day': day.values, 'domain': domains.values, 'is_night': is_night.values,
+        'is_risk': is_risk.values})
+        agg_parts.append(tmp.groupby(['user', 'day'], as_index=False).agg(http=('is_night', 'size'), http_night=('is_night', 'sum'),
+        n_http_risk=('is_risk', 'sum')))
         dom_parts.append(tmp.groupby(['user', 'day', 'domain'], as_index=False).size())
 
-    # объединяем агрегаты по (user, day)
+    # объединяем агрегаты
     agg = pd.concat(agg_parts).groupby(['user', 'day'], as_index=False).sum()
 
-    # объединяем домены по (user, day, domain) — сумма count, потом энтропия один раз
+    # объединяем домены - сумма count, потом энтропия один раз
     dom = pd.concat(dom_parts).groupby(['user', 'day', 'domain'], as_index=False)['size'].sum()
     dom = dom.rename(columns={'size': 'cnt'})
     dom['total'] = dom.groupby(['user', 'day'])['cnt'].transform('sum')
     dom['p'] = dom['cnt'] / dom['total']
     dom['plogp'] = -dom['p'] * np.log2(dom['p'])
-    ent = dom.groupby(['user', 'day'], as_index=False).agg(
-        unique_domains=('domain', 'nunique'),
-        domain_entropy=('plogp', 'sum'))
+    ent = dom.groupby(['user', 'day'], as_index=False).agg(unique_domains=('domain', 'nunique'), domain_entropy=('plogp', 'sum'))
 
     final = agg.merge(ent, on=['user', 'day'], how='left')
     print(f"   {time.time()-t0:.1f} сек, строк: {len(final)}")
@@ -150,7 +136,7 @@ def process_http(path, chunksize=1_000_000):
 
 
 def add_personal_norm(df, columns, window_days=30, min_days=5):
-    """Личная норма: rank + delta по календарному окну [день−30, день)."""
+    """Личная норма: rank + delta по календарному окну (30 дней)"""
     out = df.sort_values(['user', 'day']).reset_index(drop=True)
     values = out[columns].to_numpy(dtype=np.float64)
     dates = out['day'].to_numpy(dtype='datetime64[D]').astype(np.int64)
@@ -221,11 +207,10 @@ def main():
     'domain_entropy']
 
     merged = add_personal_norm(merged, ROUTINE, window_days=30, min_days=5)
-
     merged = merged.sort_values(['user', 'day']).reset_index(drop=True)
 
-    int_cols = ['logon', 'logon_night', 'logoff', 'pc_count', 'usb', 'usb_night', 'files', 'files_night', 'email', 'email_night', 
-    'attached', 'external', 'external_night', 'http', 'http_night', 'weekend']
+    int_cols = ['logon', 'logon_night', 'logoff', 'pc_count', 'usb', 'usb_night', 'files', 'files_night', 'email', 'email_night', 'attached',
+    'external', 'external_night', 'http', 'http_night', 'weekend']
     merged[int_cols] = merged[int_cols].astype(np.int32)
 
     merged.to_parquet(OUTPUT_PATH, index=False)
@@ -234,12 +219,6 @@ def main():
     print(f"Время: {(time.time()-total)/60:.1f} мин")
     print("\nПример:")
     print(merged.head(3).T)
-
-    # df = pd.read_parquet("D:/dataset/extra_day_features_v2.parquet")
-    # int_cols = ['logon', 'logon_night', 'logoff', 'pc_count', 'usb', 'usb_night', 'files', 'files_night', 'email', 'email_night', 
-    # 'attached', 'external', 'external_night', 'http', 'http_night', 'weekend']
-    # df[int_cols] = df[int_cols].astype(np.int32)
-    # df.to_parquet("D:/dataset/extra_day_features_v2.parquet", index=False)
 
 if __name__ == '__main__':
     main()
