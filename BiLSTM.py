@@ -466,10 +466,10 @@ val_df_eval['prob'] = val_probs
 test_df_eval = test_df.copy()
 test_df_eval['prob'] = test_probs
 
-# max(prob)
+# maxprob
 val_user_probs, val_user_labels = user_level_probs(val_df_eval, 'prob')
 test_user_probs, test_user_labels = user_level_probs(test_df_eval, 'prob')
-rule_max = report_user_rule("max(prob)", val_user_probs, val_user_labels, test_user_probs, test_user_labels, logger)
+rule_max = report_user_rule("maxprob", val_user_probs, val_user_labels, test_user_probs, test_user_labels, logger)
 
 # hybrid: пик + среднее за 3 дня (два @: оптимум F1 и recall-режим)
 val_df_eval = add_rolling(val_df_eval, window=3)
